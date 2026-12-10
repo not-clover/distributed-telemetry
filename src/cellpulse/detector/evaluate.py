@@ -1,18 +1,24 @@
-"""Compare detectors fairly: same data, same threshold rule, event-level metrics.
+"""Compare detectors fairly: same data, same tuning rule, event-level metrics.
 
-For every detector and every series (cell):
+For every detector and every series (cell or machine):
 1. fit on the training part (normal data only),
-2. threshold = a quantile of its own training scores; the quantile is chosen on the
-   tune part from a fixed list, by best event-level F1 (same rule for every detector),
+2. choose the detector's setting and the alarm threshold (a quantile of its own training
+   scores) on the tune part, by best event-level F1 - the same rule for every detector,
 3. report on the test part, which is never used for any choice.
+
+Simulated data is evaluated over several seeds (a new world and new faults each time);
+the table shows the mean and spread over seeds.
 """
 
 from __future__ import annotations
 
 import argparse
+import statistics
 import sys
+from collections import Counter
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
+from functools import partial
 from pathlib import Path
 from typing import Any
 
@@ -22,10 +28,12 @@ import pandas as pd
 
 from cellpulse.detector.autoencoder import AutoencoderDetector
 from cellpulse.detector.base import Detector
-from cellpulse.detector.data import Split, load_simulated, prepare
+from cellpulse.detector.data import Split, prepare, series_from_frames
 from cellpulse.detector.iforest import IsolationForestDetector
 from cellpulse.detector.smd import DEFAULT_ROOT, load_smd
 from cellpulse.detector.zscore import RollingZScore
+from cellpulse.simulator.dataset import cell_ids, simulate, time_axis
+from cellpulse.simulator.faults import ground_truth_table, random_faults
 
 BoolArray = npt.NDArray[np.bool_]
 FloatArray = npt.NDArray[np.floating[Any]]
@@ -33,12 +41,15 @@ FloatArray = npt.NDArray[np.floating[Any]]
 STEPS_PER_DAY = 24 * 60  # both datasets have one reading per minute
 QUANTILES = (0.99, 0.995, 0.999, 0.9995, 0.9999)
 NIGHT_START, NIGHT_END = 23, 7  # faults starting 23:00-06:59 count as night faults
+FIRST_SEED = 42
 
-DETECTORS: dict[str, Callable[[], Detector]] = {
-    "rolling_zscore": RollingZScore,
-    "isolation_forest": lambda: IsolationForestDetector(time_features=False),
-    "isolation_forest_time": lambda: IsolationForestDetector(time_features=True),
-    "autoencoder": AutoencoderDetector,
+# For each detector: the settings to try. The best one is chosen on the tune part.
+Settings = dict[str, Callable[[], Detector]]
+DETECTORS: dict[str, Settings] = {
+    "rolling_zscore": {f"window={w}": partial(RollingZScore, window=w) for w in (15, 30, 60, 120)},
+    "isolation_forest": {"default": partial(IsolationForestDetector, time_features=False)},
+    "isolation_forest_time": {"default": partial(IsolationForestDetector, time_features=True)},
+    "autoencoder": {"default": AutoencoderDetector},
 }
 NEEDS_CLOCK = {"isolation_forest_time"}  # SMD has no timestamps, so these are skipped there
 
@@ -141,54 +152,92 @@ def count(scored: Sequence[Scored], quantile: float, part: str) -> Counts:
 
 @dataclass(frozen=True)
 class Result:
+    """One evaluation run: what was chosen on the tune part, and the test-part tallies."""
+
     detector: str
+    setting: str
     quantile: float
     test: Counts
-
-    def row(self) -> dict[str, str]:
-        t = self.test
-        delay = f"{np.median(t.delays):.0f}" if t.delays else "-"
-        return {
-            "Detector": self.detector,
-            "Threshold (train quantile)": f"{self.quantile:g}",
-            "Faults caught": f"{t.detected}/{t.faults}",
-            "Day": f"{t.detected - t.night_detected}/{t.faults - t.night_faults}"
-            if t.has_clock
-            else "-",
-            "Night": f"{t.night_detected}/{t.night_faults}" if t.has_clock else "-",
-            "Precision": f"{t.precision:.2f}",
-            "Recall": f"{t.recall:.2f}",
-            "F1": f"{t.f1:.2f}",
-            "False alarms / series / day": f"{t.false_alarms_per_day:.2f}",
-            "Median delay (min)": delay,
-        }
 
 
 def evaluate(
     name: str,
-    make: Callable[[], Detector],
+    settings: Settings,
     splits: Sequence[Split],
     quantiles: Sequence[float] = QUANTILES,
 ) -> Result:
-    """Choose the threshold quantile on the tune part, then report on the test part."""
-    scored = [score_series(make, split) for split in splits]
-    best = max(quantiles, key=lambda q: count(scored, q, "tune").f1)
-    return Result(name, best, count(scored, best, "test"))
+    """Choose setting and threshold quantile on the tune part, then report on the test part."""
+    best: tuple[float, str, float, list[Scored]] | None = None
+    for setting, make in settings.items():
+        scored = [score_series(make, split) for split in splits]
+        for quantile in quantiles:
+            f1 = count(scored, quantile, "tune").f1
+            if best is None or f1 > best[0]:
+                best = (f1, setting, quantile, scored)
+    if best is None:
+        raise ValueError("no settings or quantiles to try")
+    _, setting, quantile, scored = best
+    return Result(name, setting, quantile, count(scored, quantile, "test"))
 
 
-def markdown_table(results: Sequence[Result]) -> str:
-    rows = [r.row() for r in results]
+def _mean_sd(values: list[float]) -> str:
+    """'0.48' for one run, '0.48 ± 0.05' (mean ± standard deviation) for several."""
+    if len(values) == 1:
+        return f"{values[0]:.2f}"
+    return f"{statistics.mean(values):.2f} ± {statistics.stdev(values):.2f}"
+
+
+def _most_common(values: list[str]) -> str:
+    """'window=60' if every run chose it, else 'window=60 (3/5)'."""
+    value, n = Counter(values).most_common(1)[0]
+    return value if n == len(values) else f"{value} ({n}/{len(values)})"
+
+
+def summary_row(runs: Sequence[Result]) -> dict[str, str]:
+    """One table row for one detector, summarising one or more runs (seeds)."""
+    total = Counts(has_clock=all(r.test.has_clock for r in runs))
+    for r in runs:
+        total.faults += r.test.faults
+        total.detected += r.test.detected
+        total.night_faults += r.test.night_faults
+        total.night_detected += r.test.night_detected
+        total.delays += r.test.delays
+    day = f"{total.detected - total.night_detected}/{total.faults - total.night_faults}"
+    return {
+        "Detector": runs[0].detector,
+        "Setting": _most_common([r.setting for r in runs]),
+        "Threshold (train quantile)": _most_common([f"{r.quantile:g}" for r in runs]),
+        "Faults caught": f"{total.detected}/{total.faults}",
+        "Day": day if total.has_clock else "-",
+        "Night": f"{total.night_detected}/{total.night_faults}" if total.has_clock else "-",
+        "Precision": _mean_sd([r.test.precision for r in runs]),
+        "Recall": _mean_sd([r.test.recall for r in runs]),
+        "F1": _mean_sd([r.test.f1 for r in runs]),
+        "False alarms / series / day": _mean_sd([r.test.false_alarms_per_day for r in runs]),
+        "Median delay (min)": f"{np.median(total.delays):.0f}" if total.delays else "-",
+    }
+
+
+def markdown_table(rows: Sequence[dict[str, str]]) -> str:
     header = list(rows[0])
     lines = ["| " + " | ".join(header) + " |", "|" + "---|" * len(header)]
     lines += ["| " + " | ".join(row[h] for h in header) + " |" for row in rows]
     return "\n".join(lines) + "\n"
 
 
+def simulated_splits(seed: int, days: int, n_faults: int) -> list[Split]:
+    """Simulate a fresh dataset with random faults for one seed; one prepared split per cell."""
+    faults = random_faults(n_faults, cell_ids(), time_axis(days, 60), seed)
+    df = simulate(n_days=days, interval_s=60, seed=seed, faults=faults)
+    return [prepare(series) for series in series_from_frames(df, ground_truth_table(faults))]
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="cellpulse-evaluate", description=__doc__)
     parser.add_argument("--dataset", choices=["simulated", "smd"], default="simulated")
-    parser.add_argument("--data", type=Path, default=Path("data/faulty.parquet"))
-    parser.add_argument("--truth", type=Path, default=Path("data/faulty_ground_truth.csv"))
+    parser.add_argument("--seeds", type=int, default=5, help="simulated: datasets to average")
+    parser.add_argument("--days", type=int, default=28, help="simulated: days per dataset")
+    parser.add_argument("--faults", type=int, default=30, help="simulated: faults per dataset")
     parser.add_argument("--smd-root", type=Path, default=DEFAULT_ROOT)
     parser.add_argument("--out", type=Path, help="default: results/<dataset>.md")
     return parser
@@ -197,16 +246,17 @@ def build_parser() -> argparse.ArgumentParser:
 def main(argv: list[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
     if args.dataset == "smd":
-        splits = load_smd(args.smd_root)
+        runs = [load_smd(args.smd_root)]
         names = [name for name in DETECTORS if name not in NEEDS_CLOCK]
     else:
-        splits = [prepare(series) for series in load_simulated(args.data, args.truth)]
+        seeds = range(FIRST_SEED, FIRST_SEED + args.seeds)
+        runs = [simulated_splits(seed, args.days, args.faults) for seed in seeds]
         names = list(DETECTORS)
-    results = [evaluate(name, DETECTORS[name], splits) for name in names]
-    table = markdown_table(results)
-    args.out = args.out or Path(f"results/{args.dataset}.md")
-    args.out.parent.mkdir(parents=True, exist_ok=True)
-    args.out.write_text(table)
+    rows = [summary_row([evaluate(n, DETECTORS[n], splits) for splits in runs]) for n in names]
+    table = markdown_table(rows)
+    out = args.out or Path(f"results/{args.dataset}.md")
+    out.parent.mkdir(parents=True, exist_ok=True)
+    out.write_text(table)
     print(table)
     return 0
 

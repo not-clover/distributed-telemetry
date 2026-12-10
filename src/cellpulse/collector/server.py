@@ -20,6 +20,14 @@ from cellpulse.v1 import telemetry_pb2, telemetry_pb2_grpc
 log = logging.getLogger("cellpulse.collector")
 
 WINDOW = 60  # minutes of history per cell, same as the offline evaluation
+DEFAULT_THRESHOLD = 6.5  # from `python -m cellpulse.collector.calibrate` (highest normal score)
+
+
+def live_detector() -> RollingZScore:
+    """The detector the collector uses: scores only once a full window of history exists."""
+    detector = RollingZScore(window=WINDOW, min_periods=WINDOW)
+    detector.fit(pd.DataFrame(columns=list(KPI_NAMES)))
+    return detector
 
 
 class CellScorer:
@@ -27,8 +35,7 @@ class CellScorer:
 
     def __init__(self) -> None:
         self.history: deque[dict[str, float]] = deque(maxlen=WINDOW + 1)
-        self.detector = RollingZScore(window=WINDOW)
-        self.detector.fit(pd.DataFrame(columns=list(KPI_NAMES)))
+        self.detector = live_detector()
 
     def add(self, values: dict[str, float]) -> float:
         """Add the newest minute and return its rolling z-score."""

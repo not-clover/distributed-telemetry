@@ -61,6 +61,17 @@ def fault_labels(times: pd.DatetimeIndex, truth: pd.DataFrame, name: str) -> pd.
     return labels
 
 
+def series_from_frames(df: pd.DataFrame, truth: pd.DataFrame) -> list[Series]:
+    """One series per cell from a simulated table and its ground truth (cell_id, start, end)."""
+    series = []
+    for name, group in df.groupby(ID_COLUMN, sort=True):
+        values = group.drop(columns=ID_COLUMN).set_index(TIME_COLUMN).sort_index()
+        values = values.astype("float64")
+        times = pd.DatetimeIndex(values.index)
+        series.append(Series(str(name), values, fault_labels(times, truth, str(name))))
+    return series
+
+
 def load_simulated(data_path: Path, truth_path: Path | None = None) -> list[Series]:
     """Read the simulated Parquet dataset (and its ground truth, if any) as one series per cell."""
     df = pd.read_parquet(data_path)
@@ -70,13 +81,7 @@ def load_simulated(data_path: Path, truth_path: Path | None = None) -> list[Seri
         truth = pd.read_csv(truth_path)
         truth["start"] = pd.to_datetime(truth["start"], utc=True)
         truth["end"] = pd.to_datetime(truth["end"], utc=True)
-    series = []
-    for name, group in df.groupby(ID_COLUMN, sort=True):
-        values = group.drop(columns=ID_COLUMN).set_index(TIME_COLUMN).sort_index()
-        values = values.astype("float64")
-        times = pd.DatetimeIndex(values.index)
-        series.append(Series(str(name), values, fault_labels(times, truth, str(name))))
-    return series
+    return series_from_frames(df, truth)
 
 
 def _part(series: Series, start: int, stop: int) -> Series:

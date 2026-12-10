@@ -2,14 +2,16 @@
 
 from __future__ import annotations
 
+from functools import partial
 from pathlib import Path
 
 import numpy as np
 import pandas as pd
 import pytest
 
-from cellpulse.detector.evaluate import QUANTILES, Counts, events, main
-from cellpulse.simulator.__main__ import main as simulate
+from cellpulse.detector.data import Series, prepare
+from cellpulse.detector.evaluate import Counts, Result, evaluate, events, main, summary_row
+from cellpulse.detector.zscore import RollingZScore
 
 TIMES = pd.date_range("2026-01-05 12:00", periods=10, freq="min", tz="UTC")
 
@@ -53,15 +55,52 @@ def test_night_faults_are_counted_separately() -> None:
     assert (counts.night_faults, counts.night_detected) == (1, 1)
 
 
+def run(name: str, setting: str, detected: int, alarms: int, true_alarms: int) -> Result:
+    counts = Counts(faults=4, detected=detected, alarms=alarms, true_alarms=true_alarms, days=1)
+    return Result(name, setting, 0.999, counts)
+
+
+def test_summary_of_several_seeds_shows_mean_and_spread() -> None:
+    runs = [run("z", "window=60", 4, 4, 4), run("z", "window=60", 2, 4, 2)]
+    row = summary_row(runs)
+    assert row["Faults caught"] == "6/8"
+    assert row["Recall"] == "0.75 ± 0.35"
+    assert row["Setting"] == "window=60"
+    assert summary_row([*runs, run("z", "window=30", 4, 4, 4)])["Setting"] == "window=60 (2/3)"
+
+
+class Blind:
+    """A detector that never sees anything: every score is 0."""
+
+    name = "blind"
+
+    def fit(self, train: pd.DataFrame) -> None:
+        pass
+
+    def score(self, values: pd.DataFrame) -> pd.Series[float]:
+        return pd.Series(0.0, index=values.index)
+
+
+def test_setting_is_chosen_on_the_tune_part() -> None:
+    """Of two settings, evaluate must pick the one that works on the tune part."""
+    times = pd.date_range("2026-01-05", periods=400, freq="min", tz="UTC")
+    values = pd.DataFrame({"x": np.sin(np.arange(400) / 5)}, index=times)
+    labels = pd.Series(False, index=times)
+    labels.iloc[250:260] = True
+    labels.iloc[350:360] = True
+    values.loc[labels, "x"] += 50
+    split = prepare(Series("cell", values, labels), train=0.5, tune=0.25)
+    settings = {"blind": Blind, "seeing": partial(RollingZScore, window=10)}
+    result = evaluate("z", settings, [split])
+    assert result.setting == "seeing"
+    assert result.test.detected == 1
+
+
 def test_main_writes_a_results_table(tmp_path: Path) -> None:
-    data = tmp_path / "faulty.parquet"
-    simulate(["--days", "4", "--seed", "3", "--faults", "6", "--out", str(data)])
-    truth = tmp_path / "faulty_ground_truth.csv"
     out = tmp_path / "results.md"
-    exit_code = main(["--data", str(data), "--truth", str(truth), "--out", str(out)])
-    assert exit_code == 0
+    argv = ["--seeds", "2", "--days", "4", "--faults", "6", "--out", str(out)]
+    assert main(argv) == 0
     table = out.read_text()
-    for name in ("rolling_zscore", "isolation_forest", "isolation_forest_time"):
+    for name in ("rolling_zscore", "isolation_forest", "isolation_forest_time", "autoencoder"):
         assert f"| {name} |" in table
-    chosen = [line.split("|")[2].strip() for line in table.splitlines()[2:]]
-    assert all(float(q) in QUANTILES for q in chosen)
+    assert " ± " in table

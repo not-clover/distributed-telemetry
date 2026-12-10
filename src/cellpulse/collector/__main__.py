@@ -13,7 +13,12 @@ import sys
 from prometheus_client import REGISTRY, start_http_server
 
 from cellpulse import __version__
-from cellpulse.collector.server import Metrics, TelemetryServicer, make_server
+from cellpulse.collector.server import (
+    DEFAULT_THRESHOLD,
+    Metrics,
+    TelemetryServicer,
+    make_server,
+)
 
 log = logging.getLogger("cellpulse.collector")
 
@@ -23,7 +28,9 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--version", action="version", version=f"%(prog)s {__version__}")
     parser.add_argument("--port", type=int, default=50051, help="gRPC port")
     parser.add_argument("--metrics-port", type=int, default=9100, help="Prometheus /metrics port")
-    parser.add_argument("--threshold", type=float, default=8.0, help="alarm above this score")
+    parser.add_argument(
+        "--threshold", type=float, default=DEFAULT_THRESHOLD, help="alarm above this score"
+    )
     return parser
 
 

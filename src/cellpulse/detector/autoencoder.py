@@ -70,6 +70,7 @@ class AutoencoderDetector:
 
     def fit(self, train: pd.DataFrame) -> None:
         """Train the network to rebuild windows of normal training data."""
+        torch.set_num_threads(1)  # several threads add up numbers in a different order each run
         torch.manual_seed(self.seed)
         generator = torch.Generator().manual_seed(self.seed)
         self.columns = list(train.columns)
@@ -92,6 +93,7 @@ class AutoencoderDetector:
             raise RuntimeError("call fit() before score()")
         if list(values.columns) != self.columns:
             raise ValueError("score() got different metrics than fit()")
+        torch.set_num_threads(1)
         x = torch.from_numpy(windows(values.to_numpy(), self.window))
         self.model.eval()
         with torch.no_grad():
