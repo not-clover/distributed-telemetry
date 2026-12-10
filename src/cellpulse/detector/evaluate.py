@@ -20,6 +20,7 @@ import numpy as np
 import numpy.typing as npt
 import pandas as pd
 
+from cellpulse.detector.autoencoder import AutoencoderDetector
 from cellpulse.detector.base import Detector
 from cellpulse.detector.data import Split, load_simulated, prepare
 from cellpulse.detector.iforest import IsolationForestDetector
@@ -37,6 +38,7 @@ DETECTORS: dict[str, Callable[[], Detector]] = {
     "rolling_zscore": RollingZScore,
     "isolation_forest": lambda: IsolationForestDetector(time_features=False),
     "isolation_forest_time": lambda: IsolationForestDetector(time_features=True),
+    "autoencoder": AutoencoderDetector,
 }
 NEEDS_CLOCK = {"isolation_forest_time"}  # SMD has no timestamps, so these are skipped there
 
