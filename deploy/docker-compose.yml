@@ -1,37 +1,33 @@
-# Full CellPulse stack. Usage: make up  (or: docker compose -f deploy/docker-compose.yml up --build)
-# Scale collectors: docker compose -f deploy/docker-compose.yml up --scale collector=2
+# Live CellPulse demo. Usage: make up, then open Grafana on http://localhost:3000
+# Three agents each replay one simulated site and stream it to the collector over gRPC
+# (one simulated minute per second). The collector scores every cell as data arrives and
+# Prometheus scrapes it. Agent site-b injects a sleeping cell about 2.5 minutes in.
 name: cellpulse
 
-x-agent: &agent
+x-app: &app
   build: ..
   image: cellpulse:dev
-  depends_on: [collector]
   restart: unless-stopped
 
 services:
   collector:
-    build: ..
-    image: cellpulse:dev
+    <<: *app
     command: ["cellpulse-collector"]
     expose: ["50051", "9100"]
-    restart: unless-stopped
-    # TODO(v0.1): add healthcheck once the Health RPC exists
 
   agent-site-a:
-    <<: *agent
-    command: ["cellpulse-agent"]  # TODO(v0.1): --site site-a --cells 20 --target dns:///collector:50051
+    <<: *app
+    command: ["cellpulse-agent", "--site", "site-a", "--target", "collector:50051"]
+    depends_on: [collector]
   agent-site-b:
-    <<: *agent
-    command: ["cellpulse-agent"]  # TODO(v0.1): --site site-b --cells 20
+    <<: *app
+    command: ["cellpulse-agent", "--site", "site-b", "--target", "collector:50051",
+              "--fault-cell", "site-b/cell-002"]
+    depends_on: [collector]
   agent-site-c:
-    <<: *agent
-    command: ["cellpulse-agent"]  # TODO(v0.1): --site site-c --cells 20
-
-  detector:
-    image: cellpulse:dev
-    command: ["cellpulse-detector"]
-    depends_on: [prometheus]
-    restart: unless-stopped
+    <<: *app
+    command: ["cellpulse-agent", "--site", "site-c", "--target", "collector:50051"]
+    depends_on: [collector]
 
   prometheus:
     image: prom/prometheus:v2.55.1
@@ -44,6 +40,7 @@ services:
     environment:
       GF_AUTH_ANONYMOUS_ENABLED: "true"
       GF_AUTH_ANONYMOUS_ORG_ROLE: Viewer
+      GF_DASHBOARDS_DEFAULT_HOME_DASHBOARD_PATH: /var/lib/grafana/dashboards/cellpulse.json
     volumes:
       - ./grafana/provisioning:/etc/grafana/provisioning:ro
       - ./grafana/dashboards:/var/lib/grafana/dashboards:ro

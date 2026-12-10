@@ -1,0 +1,9 @@
+{
+  "uid": "cellpulse", "title": "CellPulse live", "refresh": "5s", "time": {"from": "now-10m", "to": "now"}, "schemaVersion": 39,
+  "panels": [
+    {"id": 1, "type": "timeseries", "title": "Active users per cell", "datasource": {"type": "prometheus", "uid": "prometheus"}, "gridPos": {"x": 0, "y": 0, "w": 12, "h": 8}, "targets": [{"refId": "A", "expr": "cellpulse_active_ues", "legendFormat": "{{cell}}"}]},
+    {"id": 2, "type": "timeseries", "title": "PRB utilisation per cell (%)", "datasource": {"type": "prometheus", "uid": "prometheus"}, "gridPos": {"x": 12, "y": 0, "w": 12, "h": 8}, "targets": [{"refId": "A", "expr": "cellpulse_prb_utilisation_pct", "legendFormat": "{{cell}}"}]},
+    {"id": 3, "type": "timeseries", "title": "Anomaly score per cell (alarm above 8)", "datasource": {"type": "prometheus", "uid": "prometheus"}, "gridPos": {"x": 0, "y": 8, "w": 18, "h": 8}, "targets": [{"refId": "A", "expr": "max_over_time(cellpulse_anomaly_score[30s])", "legendFormat": "{{cell}}"}], "fieldConfig": {"defaults": {"thresholds": {"mode": "absolute", "steps": [{"color": "green", "value": null}, {"color": "red", "value": 8}]}, "custom": {"thresholdsStyle": {"mode": "line"}}}, "overrides": []}},
+    {"id": 4, "type": "stat", "title": "Cells in alarm", "datasource": {"type": "prometheus", "uid": "prometheus"}, "gridPos": {"x": 18, "y": 8, "w": 6, "h": 8}, "targets": [{"refId": "A", "expr": "sum(max_over_time(cellpulse_anomaly[30s]))"}], "fieldConfig": {"defaults": {"thresholds": {"mode": "absolute", "steps": [{"color": "green", "value": null}, {"color": "red", "value": 1}]}}, "overrides": []}, "options": {"colorMode": "background"}}
+  ]
+}
