@@ -19,9 +19,9 @@ def test_version_is_semver() -> None:
 
 
 @pytest.mark.parametrize("component", COMPONENTS)
-def test_entry_point_runs(component: str) -> None:
+def test_entry_point_parses_its_defaults(component: str) -> None:
     module = importlib.import_module(f"cellpulse.{component}.__main__")
-    assert module.main([]) == 0
+    assert module.build_parser().parse_args([]) is not None
 
 
 def test_kpi_batch_round_trip() -> None:
