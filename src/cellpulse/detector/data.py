@@ -84,27 +84,34 @@ def _part(series: Series, start: int, stop: int) -> Series:
     return Series(series.name, series.values.iloc[start:stop], series.labels.iloc[start:stop])
 
 
-def split_by_time(series: Series, train: float = 0.5, tune: float = 0.25) -> Split:
-    """Cut a series into train, tune and test parts in time order (never shuffled)."""
-    n = len(series.values)
-    train_end = int(n * train)
-    tune_end = int(n * (train + tune))
+def split_at(series: Series, train_end: int, tune_end: int) -> Split:
+    """Cut a series at two row positions: [0, train_end) train, then tune, then test."""
     split = Split(
         train=_part(series, 0, train_end),
         tune=_part(series, train_end, tune_end),
-        test=_part(series, tune_end, n),
+        test=_part(series, tune_end, len(series.values)),
     )
     if split.train.labels.any():
         raise ValueError(f"{series.name}: the training part contains faults; it must be normal")
     return split
 
 
-def prepare(series: Series, train: float = 0.5, tune: float = 0.25) -> Split:
-    """Split a series by time, then scale all parts with a scaler fitted on the training part."""
-    split = split_by_time(series, train, tune)
+def split_by_time(series: Series, train: float = 0.5, tune: float = 0.25) -> Split:
+    """Cut a series into train, tune and test parts in time order (never shuffled)."""
+    n = len(series.values)
+    return split_at(series, int(n * train), int(n * (train + tune)))
+
+
+def scale(split: Split) -> Split:
+    """Scale all parts with a scaler fitted on the training part only."""
     scaler = Scaler.fit(split.train.values)
 
     def scaled(part: Series) -> Series:
         return Series(part.name, scaler.transform(part.values), part.labels)
 
     return Split(scaled(split.train), scaled(split.tune), scaled(split.test))
+
+
+def prepare(series: Series, train: float = 0.5, tune: float = 0.25) -> Split:
+    """Split a series by time, then scale all parts with a scaler fitted on the training part."""
+    return scale(split_by_time(series, train, tune))

@@ -23,6 +23,7 @@ import pandas as pd
 from cellpulse.detector.base import Detector
 from cellpulse.detector.data import Split, load_simulated, prepare
 from cellpulse.detector.iforest import IsolationForestDetector
+from cellpulse.detector.smd import DEFAULT_ROOT, load_smd
 from cellpulse.detector.zscore import RollingZScore
 
 BoolArray = npt.NDArray[np.bool_]
@@ -37,6 +38,7 @@ DETECTORS: dict[str, Callable[[], Detector]] = {
     "isolation_forest": lambda: IsolationForestDetector(time_features=False),
     "isolation_forest_time": lambda: IsolationForestDetector(time_features=True),
 }
+NEEDS_CLOCK = {"isolation_forest_time"}  # SMD has no timestamps, so these are skipped there
 
 
 def events(flags: BoolArray) -> list[tuple[int, int]]:
@@ -59,12 +61,18 @@ class Counts:
     true_alarms: int = 0
     days: float = 0.0
     delays: list[int] = field(default_factory=list)
+    has_clock: bool = True
 
-    def add(self, alarms: BoolArray, labels: BoolArray, times: pd.DatetimeIndex) -> None:
-        """Compare one series' alarms with its true labels."""
+    def add(
+        self, alarms: BoolArray, labels: BoolArray, times: pd.DatetimeIndex | None = None
+    ) -> None:
+        """Compare one series' alarms with its true labels. times=None: no day/night split."""
+        if times is None:
+            self.has_clock = False
         for start, end in events(labels):
             hits = np.flatnonzero(alarms[start:end])
-            is_night = times[start].hour >= NIGHT_START or times[start].hour < NIGHT_END
+            hour = times[start].hour if times is not None else 12
+            is_night = hour >= NIGHT_START or hour < NIGHT_END
             self.faults += 1
             self.night_faults += is_night
             if len(hits) > 0:
@@ -123,7 +131,9 @@ def count(scored: Sequence[Scored], quantile: float, part: str) -> Counts:
         threshold = np.quantile(s.train, quantile)
         scores = s.tune if part == "tune" else s.test
         labels = s.split.tune.labels if part == "tune" else s.split.test.labels
-        counts.add(scores > threshold, labels.to_numpy(), pd.DatetimeIndex(labels.index))
+        index = labels.index
+        times = index if isinstance(index, pd.DatetimeIndex) else None
+        counts.add(scores > threshold, labels.to_numpy(), times)
     return counts
 
 
@@ -140,12 +150,14 @@ class Result:
             "Detector": self.detector,
             "Threshold (train quantile)": f"{self.quantile:g}",
             "Faults caught": f"{t.detected}/{t.faults}",
-            "Day": f"{t.detected - t.night_detected}/{t.faults - t.night_faults}",
-            "Night": f"{t.night_detected}/{t.night_faults}",
+            "Day": f"{t.detected - t.night_detected}/{t.faults - t.night_faults}"
+            if t.has_clock
+            else "-",
+            "Night": f"{t.night_detected}/{t.night_faults}" if t.has_clock else "-",
             "Precision": f"{t.precision:.2f}",
             "Recall": f"{t.recall:.2f}",
             "F1": f"{t.f1:.2f}",
-            "False alarms / cell / day": f"{t.false_alarms_per_day:.2f}",
+            "False alarms / series / day": f"{t.false_alarms_per_day:.2f}",
             "Median delay (min)": delay,
         }
 
@@ -172,17 +184,25 @@ def markdown_table(results: Sequence[Result]) -> str:
 
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="cellpulse-evaluate", description=__doc__)
+    parser.add_argument("--dataset", choices=["simulated", "smd"], default="simulated")
     parser.add_argument("--data", type=Path, default=Path("data/faulty.parquet"))
     parser.add_argument("--truth", type=Path, default=Path("data/faulty_ground_truth.csv"))
-    parser.add_argument("--out", type=Path, default=Path("results/simulated.md"))
+    parser.add_argument("--smd-root", type=Path, default=DEFAULT_ROOT)
+    parser.add_argument("--out", type=Path, help="default: results/<dataset>.md")
     return parser
 
 
 def main(argv: list[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
-    splits = [prepare(series) for series in load_simulated(args.data, args.truth)]
-    results = [evaluate(name, make, splits) for name, make in DETECTORS.items()]
+    if args.dataset == "smd":
+        splits = load_smd(args.smd_root)
+        names = [name for name in DETECTORS if name not in NEEDS_CLOCK]
+    else:
+        splits = [prepare(series) for series in load_simulated(args.data, args.truth)]
+        names = list(DETECTORS)
+    results = [evaluate(name, DETECTORS[name], splits) for name in names]
     table = markdown_table(results)
+    args.out = args.out or Path(f"results/{args.dataset}.md")
     args.out.parent.mkdir(parents=True, exist_ok=True)
     args.out.write_text(table)
     print(table)
