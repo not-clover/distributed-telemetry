@@ -14,7 +14,7 @@ make test
 ## Checklist
 
 - [ ] Tests added or updated, and `make lint test` passes locally
-- [ ] Docs / wiki / ADR updated if behaviour or design changed
+- [ ] README updated if behaviour or results changed
 - [ ] Acceptance criteria in the linked issue are ticked
 - [ ] PR is small (under ~400 lines changed); otherwise explain why
 

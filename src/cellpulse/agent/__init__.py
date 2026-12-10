@@ -1,1 +1,1 @@
-"""Simulates N 5G cells at one site and streams their KPIs to the collectors."""
+"""Agent: replays one simulated site and streams its KPIs to the collector over gRPC."""

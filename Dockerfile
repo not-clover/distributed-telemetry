@@ -1,7 +1,7 @@
 # syntax=docker/dockerfile:1.7
-# One image, three entry points: cellpulse-agent | -collector | -detector
+# One image, two entry points: cellpulse-agent and cellpulse-collector
 
-FROM python:3.15-slim AS build
+FROM python:3.13-slim AS build
 WORKDIR /src
 RUN pip install --no-cache-dir "grpcio-tools>=1.66" build
 COPY pyproject.toml README.md LICENSE ./
@@ -12,15 +12,14 @@ RUN python -m grpc_tools.protoc -I proto \
       proto/cellpulse/v1/telemetry.proto \
  && python -m build --wheel --outdir /wheels
 
-FROM python:3.15-slim AS runtime
+FROM python:3.13-slim AS runtime
 LABEL org.opencontainers.image.source="https://github.com/not-clover/distributed-telemetry" \
-      org.opencontainers.image.description="CellPulse: distributed 5G cell telemetry" \
+      org.opencontainers.image.description="CellPulse: live anomaly detection on simulated 5G cell telemetry" \
       org.opencontainers.image.licenses="MIT"
 ENV PYTHONUNBUFFERED=1 PYTHONDONTWRITEBYTECODE=1
 COPY --from=build /wheels /wheels
 RUN pip install --no-cache-dir /wheels/*.whl && rm -rf /wheels \
  && useradd --create-home --uid 10001 cellpulse
 USER cellpulse
-# 50051: collector gRPC · 9100: collector /metrics · 9101: detector /metrics
-EXPOSE 50051 9100 9101
-CMD ["cellpulse-collector"]
+# 50051: collector gRPC · 9100: collector /metrics
+EXPOSE 50051 9100

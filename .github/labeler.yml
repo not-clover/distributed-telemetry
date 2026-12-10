@@ -12,5 +12,3 @@ component:observability:
   - changed-files: [{ any-glob-to-any-file: "deploy/**" }]
 component:docs:
   - changed-files: [{ any-glob-to-any-file: ["docs/**", "*.md"] }]
-component:edge-agent:
-  - changed-files: [{ any-glob-to-any-file: "edge-agent/**" }]

@@ -31,12 +31,10 @@ jobs:
             agent
             collector
             detector
-            edge-agent
             api
             observability
             deps
             docs
-            release
             docker
             main
 

@@ -16,7 +16,7 @@ import grpc
 import pandas as pd
 
 from cellpulse import __version__
-from cellpulse.kpis import KPI_NAMES
+from cellpulse.kpi_names import KPI_NAMES
 from cellpulse.simulator.dataset import simulate
 from cellpulse.simulator.faults import SLEEPING_CELL, Fault
 from cellpulse.v1 import telemetry_pb2, telemetry_pb2_grpc

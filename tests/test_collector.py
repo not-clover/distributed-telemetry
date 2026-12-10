@@ -10,7 +10,7 @@ import pytest
 from prometheus_client import CollectorRegistry
 
 from cellpulse.collector.server import CellScorer, Metrics, TelemetryServicer, make_server
-from cellpulse.kpis import KPI_NAMES
+from cellpulse.kpi_names import KPI_NAMES
 from cellpulse.v1 import telemetry_pb2, telemetry_pb2_grpc
 
 CELL = "site-a/cell-001"

@@ -3,31 +3,24 @@
 ## Getting started
 
 ```bash
-make dev    # Python 3.12+ venv, deps, generated protobuf code, pre-commit hooks
+make dev    # Python 3.12+ venv, dependencies, generated protobuf code, pre-commit hooks
 make test
 make lint
 ```
 
-## Workflow (trunk-based)
+## Workflow
 
-1. **Pick an issue** from the current sprint column on the Project board and assign yourself.
-   Move it to *In progress*.
-2. **Branch** from `main`: `<type>/<issue-number>-<short-name>`
-3. **Commit** using [Conventional Commits](https://www.conventionalcommits.org):
-   `feat(collector): stream KPI batches over gRPC`.
-4. **Open a PR early** (draft is fine). Fill in the template and write `Closes #12`.
-5. **CI must be green.** Request review if wanted. 
-6. **Squash-merge.** The PR title becomes the commit on `main` and feeds the changelog.
+1. Open or pick an issue.
+2. Branch from `main`: `<type>/<issue-number>-<short-name>`, e.g. `feat/55-data-loader`.
+3. Commit with [Conventional Commits](https://www.conventionalcommits.org), e.g.
+   `feat(collector): score cells as data arrives`.
+4. Open a PR that says `Closes #<issue>`. CI must be green.
+5. Squash-merge: the PR title becomes the commit on `main`.
 
-Allowed types: `feat`, `fix`, `docs`, `test`, `refactor`, `perf`, `build`, `ci`, `chore`.
-Scopes: `agent`, `collector`, `detector`, `edge-agent`, `api`, `observability`, `deps`, `docs`,
-`release`, `docker`, `main`.
-
-## Code review agreement
-
-- The author merges once CI is green.
-- Reviews are welcome at any time if second pair of eyes are needed.
+Types: `feat`, `fix`, `docs`, `test`, `refactor`, `perf`, `build`, `ci`, `chore`.
+Scopes: `agent`, `collector`, `detector`, `api`, `observability`, `deps`, `docs`, `docker`, `main`.
 
 ## Changing the API
 
-`proto/` is the contract between all components. Changes need a ADR update.
+`proto/cellpulse/v1/telemetry.proto` is the contract between agent and collector. Never renumber
+or reuse a field; a breaking change needs a new package version (`cellpulse.v2`).
