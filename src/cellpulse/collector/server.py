@@ -14,7 +14,7 @@ from prometheus_client import CollectorRegistry, Counter, Gauge
 
 from cellpulse import __version__
 from cellpulse.detector.zscore import RollingZScore
-from cellpulse.kpis import KPI_NAMES
+from cellpulse.kpi_names import KPI_NAMES
 from cellpulse.v1 import telemetry_pb2, telemetry_pb2_grpc
 
 log = logging.getLogger("cellpulse.collector")

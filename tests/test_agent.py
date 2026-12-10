@@ -6,7 +6,7 @@ import pandas as pd
 import pytest
 
 from cellpulse.agent.__main__ import REPLAY_START, batches, make_batch
-from cellpulse.kpis import KPI_NAMES
+from cellpulse.kpi_names import KPI_NAMES
 from cellpulse.simulator.dataset import simulate
 
 

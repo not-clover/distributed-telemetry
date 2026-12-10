@@ -1,1 +1,1 @@
-"""gRPC ingest service; exposes received KPIs as Prometheus metrics."""
+"""Collector: receives KPI streams over gRPC, scores every cell live, exposes /metrics."""

@@ -13,6 +13,3 @@ indent_size = 2
 
 [Makefile]
 indent_style = tab
-
-[*.{cpp,hpp,h}]
-indent_size = 4

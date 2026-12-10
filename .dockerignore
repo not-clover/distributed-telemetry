@@ -9,4 +9,3 @@ deploy
 tests
 *.md
 !README.md
-edge-agent

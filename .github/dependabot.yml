@@ -15,4 +15,7 @@ updates:
   - package-ecosystem: docker
     directory: /
     schedule: { interval: weekly, day: saturday }
+    ignore:
+      - dependency-name: python
+        update-types: ["version-update:semver-minor"]  # stay on the Python version CI tests
     commit-message: { prefix: "build(docker)" }

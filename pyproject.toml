@@ -4,8 +4,8 @@ build-backend = "hatchling.build"
 
 [project]
 name = "cellpulse"
-version = "0.0.0"  # managed by release-please
-description = "Distributed telemetry for simulated 5G radio cells"
+version = "1.0.0"
+description = "Anomaly detection on streaming telemetry: three detectors, a real-data benchmark and a live gRPC pipeline"
 readme = "README.md"
 license = "MIT"
 requires-python = ">=3.12"
@@ -40,7 +40,6 @@ dev = [
 [project.scripts]
 cellpulse-agent = "cellpulse.agent.__main__:main"
 cellpulse-collector = "cellpulse.collector.__main__:main"
-cellpulse-detector = "cellpulse.detector.__main__:main"
 cellpulse-evaluate = "cellpulse.detector.evaluate:main"
 cellpulse-simulate = "cellpulse.simulator.__main__:main"
 
