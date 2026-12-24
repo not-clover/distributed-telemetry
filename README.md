@@ -1,6 +1,13 @@
 # CellPulse
 
-CellPulse is a real-time anomaly detection system for streaming telemetry from simulated 5G radio cells. It consists of three detectors, a real-data benchmark (SMD) and a live gRPC pipeline using Prometheus and Grafana.
+A 5G radio cell can stop serving people while still reporting that everything is fine. This is called a sleeping cell, and since no alarm goes off, nobody notices until users complain.
+
+CellPulse watches live data from simulated cells and raises the alarm itself. I also wanted to know if a neural network is really better at this than simple statistics, so I tested three detectors under the same rules:
+
+- **On my simulated cells, the simplest one won.** A rolling z-score caught 64 of 75 faults, and the autoencoder caught 31.
+- **On 28 real servers, it flipped.** The autoencoder scored an F1 of 0.63, and the z-score 0.37.
+
+So the best model depends on the data, and good results on simulated data alone can be misleading.
 
 ![Live demo: a sleeping cell is flagged](docs/demo.gif)
 
